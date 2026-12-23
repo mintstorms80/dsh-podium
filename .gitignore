@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+podium.env
+*.bak*
+.env
+desktop.ini
