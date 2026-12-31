@@ -35,4 +35,4 @@ The start decides, not the number of sessions.
 
 ## Limits used by `measure_day.py`
 
-Strategist: at most 5 rewrites, under 20 own shell calls, under 90K context at the first child, under 70 own reads and greps per 100 calls. Card engineer, per session: under 40 shell calls, at most 3 rewrites. Helpers: at least 3 tools per call.
+Strategist: at most 5 rewrites, under 20 own shell calls, under 90K context at the first child, under 70 own reads and greps per 100 calls. Card engineer, per session: under 40 shell calls, at most 3 rewrites, at least one helper. Helpers: at least 5 commands per message.

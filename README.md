@@ -45,6 +45,17 @@ The point is cost: the expensive models read as little as possible, the cheap on
 - **Session change.** After every accept `session_check.py` looks at the context. At 120K tokens or 3 folds the strategist writes a hand-off and reminds you to open a new session.
 - **Cheap start.** A new session reads the hand-off, not the whole plan.
 
+## Guards
+
+A rule written only in a role text was ignored often enough, so four are enforced by refusing the call:
+
+| Guard | Refuses |
+|---|---|
+| `aw-wait-guard` | `wait_agent` with no subagent running below the caller |
+| `aw-web-guard` | web requests in the strategist's own shell; the helper does them |
+| `aw-card-guard` | dry-run, card lint, queue check and full gate in the card engineer's own shell (escape: `# aw-own: <reason>`) |
+| `aw-session-guard` | a new `card_engineer` in a full session (escape: the Author says to continue) |
+
 The numbers behind this, and what is still unproven: [docs/MEASUREMENTS.md](docs/MEASUREMENTS.md).
 
 ## Settings: `podium.env`
@@ -65,6 +76,8 @@ Claude models and efforts come from `tools/kit.env` of the project (`MODEL_PLAN`
 | `roles/` | the three role texts |
 | `tools/sync_aw_presets.py` | builds the DSH presets; `--check` only reports drift |
 | `tools/session_check.py`, `measure_day.py`, `measure_cost.py` | session limit, daily report, detailed cost |
+| `tools/aw-*-guard.mjs` | rules the harness enforces (below) |
+| `tools/stuck.py` | which child is silent and what it waits on |
 | `skills/` | 7 skills for planning, card dry-runs, hand-off and DSH setup |
 | | `plan-ambitious` can also call other planning skills; its own `selftest.py` fails when those are not installed |
 | `tests/` | `python -m unittest discover -s tests` |

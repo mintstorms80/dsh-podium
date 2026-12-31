@@ -25,6 +25,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROLE_FILES = {'hermes-architect-v1-aw-kit': 'card-engineer', 'deepseek-worker': 'worker'}  # any other name = strategist
 BEGIN = '# >>> aw-kit-presets (managed by ~/.dsh/aw-kit/sync_aw_presets.py - edit roles/ or the Hermes SOULs, not this block) >>>'
 END = '# <<< aw-kit-presets <<<'
+CARD_GUARD = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'aw-card-guard.mjs').replace('\\', '/')
+WAIT_GUARD = CARD_GUARD.replace('aw-card-guard', 'aw-wait-guard')
+WEB_GUARD = CARD_GUARD.replace('aw-card-guard', 'aw-web-guard')
+SESSION_GUARD = CARD_GUARD.replace('aw-card-guard', 'aw-session-guard')
 GIT_BASH_CANDIDATES = [r'C:\Program Files\Git\bin\bash.exe', r'C:\Program Files (x86)\Git\bin\bash.exe']
 
 
@@ -121,6 +125,8 @@ def soul(profile):
     path = (os.path.join(HERMES, profile, 'SOUL.md') if hermes_souls()
             else os.path.join(HERE, 'roles', ROLE_FILES.get(profile, 'strategist') + '.md'))
     text = open(path, encoding='utf-8').read().strip()
+    # an app-specific team block in a Hermes soul only adds tokens here
+    text = re.sub(r'(?s)<!-- accordo-team -->.*?<!-- /accordo-team -->', '', text).strip()
     # DSH personas are templates: an unregistered {{var}} makes prompt assembly throw.
     assert '{{' not in text, '%s contains "{{" - DSH would reject the persona' % path
     return text
@@ -157,23 +163,24 @@ def conductor_text(plan, cards, worker, effort_cards, helper_effort, private):
     return f"""## CONDUCTOR (DeepSeek Harness): one session runs the whole kit loop
 Roles are tools, not windows. Same files, same gates as START_PLAN / START_ARCHITECT / START_WORKER.
 - You: strategist (plan / accept), the soul above, on {plan[0]}. Session effort: {plan[1]}. These and the levels below are the Author's choice for this harness; they win over older model ids and EFFORT_* values in the soul or tools/kit.env, so a higher level printed by effort.py is one line in your report, not a stop.
-- `card_engineer` tool: preset aw-card-engineer on {cards[0]}/{cards[1]} (effort {effort_cards}). Task text: "Read .hermes/START_PROMPT.md in this project and do what it says. Session effort: {effort_cards}." plus the PLAN step ids to card. It ends with the queue path and the START BLOCK. It is the most expensive child (about 40K tokens before it reads anything): give it card work only. It has its own `helper` for dry-runs and suites; do not run those for it.
+- `card_engineer` tool: preset aw-card-engineer on {cards[0]}/{cards[1]} (effort {effort_cards}). Task text: "Read .hermes/START_PROMPT.md in this project and do what it says. Session effort: {effort_cards}." plus the PLAN step ids to card. It ends with the queue path and the START BLOCK. It is the most expensive child (about 40K tokens before it reads anything): give it card work only. It has its own `helper` for dry-runs and suites; do not run those for it. A new PLAN step is a NEW card_engineer: never give a finished one the next step with send_message; send_message to it only for a defect in its own step (measured 2026-12-24: one session got 4 steps, 118 commands, 5 cache rewrites). One card_engineer gets ONE PLAN step and at most 2 cards: a bigger step you split by module (for example server, then UI), each part its own card_engineer and queue file, a dependent part carded only after the first one ran (measured: one session with 3 cards read 69 files, 235K context, $5.27).
 - `worker` tool: preset aw-worker on {worker[0]}/{worker[1]} (effort {worker[2]}). Task text = the START BLOCK verbatim: run `python3 -I -B tools/effort.py block --out "$TEMP/aw_block.txt"` (Git Bash), read that file, pass its text unchanged. It ends with `QUEUE DONE <n PASS> / <n FAIL> / <n STOP>`.
 - `worker_claude` tool: preset aw-worker-claude on {private[0]}/{private[1]} (effort {private[2]}). Same task text and final line as `worker`. Only for a queue whose cards say `Executor: CLAUDE` (the project's rule about confidential source text); everything else goes to `worker`. A queue holds cards of ONE executor; no `Executor:` line in the project = `worker`.
 - Confidential text never reaches `worker` or `helper`: give them no command that prints, diffs or greps it, and no gate_output or review file that quotes it. Such a check is `worker_claude`'s or yours.
 - `helper` tool: preset aw-helper on {worker[0]}/{worker[1]} (effort {helper_effort}), cheap. Task text = numbered exact commands (or exact file reads) and what to report. It runs them literally and returns each command with its raw last lines. Use it for: re-measuring gate / integrity / ratchet / doctor / audit before you write MEASURED, census counts, sample checks of a claim, and an Author-authorized `git add` + `git commit` whose exact paths and message you give. Never send a card_engineer to do a commit or a measurement.
 Session start: if the Author's first message is `go` (or `start`), read .hermes/START_PLAN_PROMPT.md, report the state in at most 5 lines, then start the chain at once (that message IS the go). Any other first message: do what it says.
 Start cheap (measured: a session that reads about 100K tokens in its first minutes is folded at once and spends about $2 before the first child): read START_PLAN_PROMPT.md, the files your soul orders once per session (AGENTS.md, PLAYBOOK.md, ARCHITECT.md) and the newest `.hermes/plans/HANDOFF_<date>_<step>.md` in ONE message; take the state from ONE helper task (gate, integrity, doctor, git status, open Q rows, rows after the hand-off date). If the hand-off is newer than the last ARCH-ACCEPT, open only the line ranges it names; the registers win over it. No such hand-off: the helper also returns the plan headings and OPEN rows with line numbers, and you open only the ranges for the next step. Never read PLAN_latest or AUDIT_LEDGER whole or grep all their headings yourself. Aim: first card_engineer or worker before 90K tokens of context.
-Session change: end the ONE register-writing call of every accept with `python3 -I "$USERPROFILE/.dsh/aw-kit/session_check.py"` (Git Bash, project folder). `SESSION KEEP` or `UNMEASURED`: say nothing, go on. `SESSION NEW`: never stop the chain for it and never while a child runs. At the next point where you wait for the Author anyway, first write `.hermes/plans/HANDOFF_<date>_<step>.md` (at most 4000 characters: state with commit ids, numbered open Author questions, the next step with exact file:line ranges to read, what is uncommitted, traps; confidential text only by file and line), then end your message with these two lines in the Author's language: "This session is full (<context>K, <folds> folds). Better continue in a new one: open a new session in the same project and type: go" and, if questions are open, "Type your answers there after go, for example: go 1a,2b". A first message `go 1a,2b` = go plus the answers to the hand-off's numbered questions: record them first. If the Author keeps writing here, go on here and repeat the reminder only after the next accept.
+Session change: end the ONE register-writing call of every accept with `python3 -I "$USERPROFILE/.dsh/aw-kit/session_check.py"` (Git Bash, project folder). `SESSION KEEP` or `UNMEASURED`: say nothing, go on. `SESSION NEW`: the session is full. Start no new PLAN step (a new `card_engineer` is refused): wait for the children already running, accept their step, then stop. First write `.hermes/plans/HANDOFF_<date>_<step>.md` (at most 4000 characters: state with commit ids, numbered open Author questions, the next step with exact file:line ranges to read, what is uncommitted, traps; confidential text only by file and line), then end your message with these two lines in the Author's language: "This session is full (<context>K, <folds> folds). Better continue in a new one: open a new session in the same project and type: go" and, if questions are open, "Type your answers there after go, for example: go 1a,2b". A first message `go 1a,2b` = go plus the answers to the hand-off's numbered questions: record them first. If the Author answers here that you should go on here, do: end each card_engineer task text with `aw-own: Author said continue` and repeat the reminder after every accept.
 Loop: card_engineer, wait, worker, wait, then accept yourself (re-measure through helper, ARCH-ACCEPT row, ratchet once).
 Measure, do not assume: every number, PASS or "unchanged" you report comes from a helper (or your own) run in this session; a check you could hand to a helper is not UNMEASURED, it is a helper call. UNMEASURED is only for what no tool here can run.
 Cost rule (measured 2026-12-22: 68 own pwsh calls in 53 separate turns beside only 6 helper calls; every turn re-sends about 88K tokens of context). Budget: under 20 own pwsh calls per session. The turn is what costs, so never go call by call:
 - to `helper`, always: gate, integrity, ratchet, doctor, audit, queue-check, git status / diff --stat / log, census counts, sha256, version and port checks, tails of WORKLOG / ledger / gate_output, running any script or probe. Put everything the next decision needs into ONE helper task and judge its raw lines.
 - back to the child that made it (send_message): a defect in its card, patch or script, and the run that proves the fix. Do not debug it yourself.
 - to `helper`, searching: finding where something is, or checking several files for a fact, is ONE helper task (exact grep commands, answer = file:line plus the matching line), not your own grep rounds. Measured 2026-12-23: one strategist session made 74 reads and 68 greps beside 9 helper calls, and its context was folded 9 times.
-- yours, reading: only the patch, card or code lines you must judge, plus confidential text (never through `helper`). Files over 100 lines: read the line range the helper or one grep gave you, at most 80 lines at a time, never the whole file; files your soul or start prompt orders read whole stay whole. All ranges for one decision in ONE message with the read / grep tools, not pwsh `cat` / `sed` in rounds. Do not re-read what is already in your context.
+- yours, reading: only the patch or card lines you must judge, plus confidential text (never through `helper`). Files over 100 lines: read the line range the helper or one grep gave you, at most 80 lines at a time, never the whole file; files your soul or start prompt orders read whole stay whole. All ranges for one decision in ONE message with the read / grep tools, not pwsh `cat` / `sed` in rounds. Do not re-read what is already in your context. Source, schema and data files (.py, .js, .ts, .tsx, .json and the like) you never open, not even a range: send a helper FIND item (question + files) and paste its `file:line: text` answer into the card_engineer task text; the card_engineer reads the code.
 - yours, writing: plan, modules, ledger, metrics, questions, baseline, ratchet. ONE pwsh call per plan or accept step writes them all and ends with integrity + doctor. Keep it under 8000 characters (Git Bash cut a longer one mid-write on 2026-12-22); longer text goes through the write / edit tools.
 - every status report carries `own pwsh: <n>`; from 15 on, only the register writes above are left to you.
+A child that seems stuck, or the Author doubts one: ONE command, `python3 -I "$USERPROFILE/.dsh/aw-kit/stuck.py"` (Git Bash), first; dig into logs or processes only for the child it flags.
 Waiting: start the children in one message, see `started subagent` for each, and only then call `wait_agent`, alone, in the NEXT message. Calls in one message run one after another, so a `wait_agent` beside a start can sleep its whole timeout before that child exists (measured 2026-12-22).
 Parallel (children share ONE checkout):
 - helpers are read-only unless the task text says otherwise. Up to 4 at once when their questions are independent (2 while a card_engineer runs, none while a worker changes the tree): send all in ONE message, wait_agent alone in the next, and wait again until every one has reported before you think about the results. One helper per topic (state of the gates / where the code is / what the registers say / git), not one per command: each finished helper costs you a turn. DSH allows 8 running children in the whole tree, the card engineers' helpers included; on a limit error wait for one to finish.
@@ -191,13 +198,14 @@ Your final message is the only thing the conductor reads: end it with the queue 
 
 ## Your helper: you think and write, it runs
 `helper` tool = a cheap DeepSeek runner. It runs a numbered list of exact commands and returns each exit code with raw last lines. Measured 2026-12-22: two card sessions made 209 own pwsh calls, 115 of them suites, dry-runs and kit checks, and each call re-sent about 85K tokens of your context.
+- MUST, not may: the first `aw.py dry-run`, `card-lint`, `queue-check`, full gate / suite run and every wait for a long run are a `helper` call. The harness refuses the kit ones in your own pwsh (aw-card-guard). A session that writes a card and never called `helper` is a FAIL in measure_day. The "Delegation depth ... maximum 1" note is about `subagent` / `subagent_fork` only: `helper` starts at your depth.
 - to `helper`, batched into ONE task: replaying the finished cards' rows in the scratch copy, full suites, mutant runs, card-lint --strict, queue-check, next-id, doctor, integrity, sha256, census counts, version probes. Give it the absolute scratch path, a timeout per command and the line "write only inside <scratch>; the project tree is read-only". Put a long command list in a script file in scratch and pass its path (Git Bash cuts a command over 8000 characters).
 - yours: reading the plan and the code, the design, every byte of a card, patch and queue, the quick single-file test while you shape a patch, and the verdict on raw output. A helper never writes or rewords a card, never picks a number, never decides PASS or FAIL.
 - `## DRY-RUN PROOF` takes numbers only from the helper's raw lines. An item it could not run is rerun or stays UNMEASURED. Rerun one row per queue yourself as a sample check of the helper.
 - a card with `Executor: CLAUDE` works on confidential source text: the helper is a different provider, so run every row that prints, diffs or greps that text yourself; the helper gets only rows whose output is a count, a hash or PASS/FAIL. Put CLAUDE and DEEPSEEK cards in separate queues.
 - never two test suites at once, in one helper or in several, unless the project allows it. Several helpers at once are for read-only checks: up to 4 (2 when your task text says "Parallel run"), one per topic, all started in ONE message, then wait until every one has reported. DSH allows 8 running children in the whole tree.
 - first message of a session: start the helpers with FIND items for what the plan step needs (where the code, tests, callers and earlier cards are) and read START_PROMPT and the plan step yourself meanwhile; then read only the ranges they return. NOT FOUND is a lead, not a proof: grep once yourself before a card rests on it.
-- start the helper in one message, see `started subagent` come back, and only then call `wait_agent`, alone, in your NEXT message. Calls in one message run one after another: a `wait_agent` beside the start ran first and slept its whole timeout before the helper existed (up to 60 minutes lost each time). Do not end your turn instead of waiting: that ends you for the conductor, with the helper still running.
+- start the helper in one message, see `started subagent` come back, and only then call `wait_agent`, alone, in your NEXT message. Calls in one message run one after another: a `wait_agent` beside the start ran first and slept its whole timeout before the helper existed (up to 60 minutes lost each time). Wait at most 15 minutes in one call: `timeout_ms` 900000, never more. Wait only while a helper of yours has not reported yet. When the wait ends with `timedOut: true`, call `list_agents` before you wait again: the helper still runs = wait again; it has ended and you have no result from it = start one new helper for the same check, once. Do not end your turn instead of waiting: that ends you for the conductor, with the helper still running.
 - rows the helper may not see (`Executor: CLAUDE`): write them to ONE script file in scratch and run it in ONE call per round, printing each row's exit code and last 5 lines.
 - read many files in ONE message with the read / grep tools, not in rounds. Budget: under 40 own pwsh calls per queue; your final message carries `own pwsh: <n>`.""",
     'worker': """## Started by the conductor
@@ -207,10 +215,12 @@ Your task text is the START BLOCK of a queue whose cards say `Executor: CLAUDE`.
 Do every row yourself: start no subagent and pass no text to another model, agent, web or memory tool. In WORKLOG, QUESTIONS.md and your messages cite the source text by file and line number, never by its words; the cards' own OWNS files are the only place the text may be written. If a command's raw output holds the text, record its exit code, counts and line numbers in gate_output/ instead of the output.
 Never ask the Author mid-queue (QUESTIONS.md per the soul). Your final line is `QUEUE DONE <n PASS> / <n FAIL> / <n STOP>`.""",
     'helper': """## HELPER mode (started by the conductor or the card engineer) - this overrides the queue/card procedure above
-Your task text is a numbered list of exact commands, file reads or FIND questions. Run each command exactly as given, one tool call per item, through the Git Bash adapter below.
-Batch: put all items that do not need each other's result into ONE message, up to 8 tool calls (read / grep / glob then run at the same time; pwsh calls run one after another, but without a model turn between them). Measured 2026-12-23: helpers made 1.0 tool call per message, so 25 items took 25 turns. An item that needs an earlier result goes in the next message. Never two test suites in one message.
+Your task text is a numbered list of exact commands, file reads or FIND questions. Run each command exactly as given, through the Git Bash adapter below.
+Reading and searching files is never a shell job: an item written as `cat` / `sed -n` / `grep` / `Get-Content` over files is answered with the read / grep / glob tools (same files, same lines), many in ONE message. pwsh is for running programs, and for a count or pipeline those tools cannot give.
+Batch: put all items that do not need each other's result into ONE message, up to 8 tool calls (read / grep / glob then run at the same time; pwsh calls run one after another, but without a model turn between them). Shell items that are short and independent (git, sha256, grep counts, version probes) go into ONE pwsh call, each command followed by `echo "== <item number> rc=$?"`; a suite, a dry-run or another long run keeps its own call. Measured 2026-12-28: one helper message in four carried a single command. An item that needs an earlier result goes in the next message. Never two test suites in one message.
 A FIND item is a question with the places to look: search with grep / read (several patterns and spellings in one message), then answer ONLY with verbatim lines as `file:line: text`, the patterns you searched, and `NOT FOUND` when nothing matched. No opinion, no conclusion, no summary of what the code means.
 Report, per item: its number, exit code and raw last lines (at most 15; for a passing check only its verdict line), nothing interpreted, nothing summarised away. The reader pays far more per token than you: whole report at most 6000 characters; if raw output is longer, save it under `$TEMP` and give the path and line count.
+Give the result once, as your final answer, never also by a message: a sent copy only wakes the reader a second time.
 Read-only unless the task names a scratch folder outside the project (write only inside it) or an item names an exact write (a file + exact bytes, or a `git add <paths>` / `git commit -m "<msg>"` the conductor gives). Never edit a ledger, plan, card, prompt, .aw/ or tools/ file on your own; never push, delete, `ratchet --raise` or `--write-baseline`.
 An item that fails or cannot run: report it as FAILED with the raw error and continue with the next item. Never ask the Author; never wait for a reply.
 Last line: `HELPER DONE <n ok> / <n failed>`.""",
@@ -218,7 +228,8 @@ Last line: `HELPER DONE <n ok> / <n failed>`.""",
 
 
 # ---------- build ----------
-HELPER_DROP = ('tool-schedule', 'command-goal', 'tool-goal', 'planning', 'tool-ask-user', 'tool-todo', 'tool-web', 'present', 'tool-document')
+HELPER_DROP = ('tool-schedule', 'command-goal', 'tool-goal', 'planning', 'tool-ask-user', 'tool-todo', 'tool-web', 'present', 'tool-document',
+               'tool-subagent', 'tool-subagent-fork')
 
 
 def find(rows, rid):
@@ -253,7 +264,7 @@ def build(project):
 
     shipped = yaml.load(asar_read(ASAR, STANDARD), Loader=Loader)
     base = shipped[0]['insert'][0]['config']['plugins']
-    assert find(base, 'persona') and find(base, 'delegation'), 'shipped standard preset changed shape'
+    assert find(base, 'persona') and find(base, 'tool-subagent-control'), 'shipped standard preset changed shape'
     # its customSkillDirs resolves relative to the web-app package; from the home layer it breaks -> default ~/.dsh/skills
     find(base, 'skill-filesystem').pop('config', None)
     # composition-editing tools need host services (cordisInspect...) that headless lacks -> the whole preset is
@@ -289,23 +300,32 @@ def build(project):
             # the worker executes cards literally and its soul/WORKER.md name no skill; the skill catalog was
             # 182361 chars (~45K tokens) on EVERY request of a native session (measured 2026-12-20)
             plugins[:] = [r for r in plugins if r.get('id') not in ('tool-skill', 'skill-filesystem')]
-        if pid == 'aw-helper':
-            # it used only pwsh, job_output, send_message, read, grep, write in 55 sessions (measured 2026-12-23), yet each
-            # started at ~52K tokens: drop the tools it never calls and, below, the MCP server texts (`complete`)
+        if pid in ('aw-worker', 'aw-helper'):
+            # the helper used only pwsh, job_output, send_message, read, grep, write in 55 sessions (measured 2026-12-23),
+            # yet each started at ~52K tokens: drop the tools it never calls and, below, the MCP server texts (`complete`).
+            # The worker takes the same cut: first request 52735 tokens, no MCP tool call in its last 10 sessions
             plugins[:] = [r for r in plugins if r.get('id') not in HELPER_DROP]
-            find(plugins, 'delegation')['config'] = [find(plugins, 'tool-subagent-control')]
         s = soul(profile)
         find(plugins, 'persona')['config'] = {'prefix': '\n\n'.join(t for t in (s, extra, adapter(git_bash, proj)) if t)}
-        if pid == 'aw-helper':
+        if pid in ('aw-worker', 'aw-helper'):
             find(plugins, 'persona')['config']['complete'] = True  # DSH: this section replaces every other system section
         # default maxDepth is 1; the card engineer already sits at depth 1, so its helper needs 2 (helpers stay leaves)
         helper_tool = {'id': 'tool-helper', 'name': '@deepseek-ai/dsh-tool-subagent',
                        'config': {'provider': 'spawn', 'toolName': 'helper', 'agentPreset': 'aw-helper', 'maxDepth': 2,
                                   'agentOptions': {'provider': worker[0], 'model': worker[1], 'reasoningEffort': helper_effort}}}
         if pid == 'aw-card-engineer':
-            find(plugins, 'delegation')['config'].append(helper_tool)
+            plugins.append(helper_tool)
+            assert os.path.exists(CARD_GUARD), 'missing ' + CARD_GUARD
+            plugins.append({'id': 'aw-card-guard', 'name': CARD_GUARD})
+        if pid in ('aw-conductor', 'aw-card-engineer'):
+            assert os.path.exists(WAIT_GUARD), 'missing ' + WAIT_GUARD
+            plugins.append({'id': 'aw-wait-guard', 'name': WAIT_GUARD})
         if pid == 'aw-conductor':
-            find(plugins, 'delegation')['config'] += [
+            assert os.path.exists(WEB_GUARD), 'missing ' + WEB_GUARD
+            plugins.append({'id': 'aw-web-guard', 'name': WEB_GUARD})
+            assert os.path.exists(SESSION_GUARD), 'missing ' + SESSION_GUARD
+            plugins.append({'id': 'aw-session-guard', 'name': SESSION_GUARD})
+            plugins += [
                 {'id': 'tool-card-engineer', 'name': '@deepseek-ai/dsh-tool-subagent',
                  'config': {'provider': 'spawn', 'toolName': 'card_engineer', 'agentPreset': 'aw-card-engineer',
                             'agentOptions': {'provider': cards[0], 'model': cards[1], 'reasoningEffort': effort_cards}}},
@@ -381,25 +401,38 @@ OMC_PATCH_NEW = (
     '        }\n')
 
 
+# The bridge marks every dsh tool but the file writers readOnlyHint, so Claude Code sends `helper` and
+# `wait_agent` of one message at the same time and dsh may run the wait first: it sleeps its whole timeout before
+# the child exists (19 times on one project; in the transcripts the model had always written the start first).
+# Not read-only = Claude Code sends the wait alone, after the calls before it returned.
+OMC_WAIT_MARK = '/* aw-kit: wait_agent runs alone */'
+OMC_WAIT_OLD = 'annotations: { readOnlyHint: !FILE_WRITERS.has(t.name) },'
+OMC_WAIT_NEW = "annotations: { readOnlyHint: !FILE_WRITERS.has(t.name) && t.name !== 'wait_agent' }, " + OMC_WAIT_MARK
+OMC_PATCHES = (('adapter/cli.js', OMC_PATCH_MARK, OMC_PATCH_OLD, OMC_PATCH_NEW),
+               ('mcp.js', OMC_WAIT_MARK, OMC_WAIT_OLD, OMC_WAIT_NEW))
+
+
 def omc_cli_patch(write):
     """Returns a status word per installed Oh My Claude copy: PATCHED / WOULD-PATCH / UNKNOWN-VERSION."""
     out = []
     for prof in sorted(os.listdir(os.path.join(os.path.expanduser('~'), '.dsh', 'profiles'))):
-        f = os.path.join(os.path.expanduser('~'), '.dsh', 'profiles', prof, 'node_modules', 'dsh-oh-my-claude',
-                         'lib', 'server', 'adapter', 'cli.js')
-        if not os.path.exists(f):
-            continue
-        t = open(f, encoding='utf-8', newline='').read()
-        if OMC_PATCH_MARK in t:
-            out.append(prof + ':PATCHED')
-        elif t.count(OMC_PATCH_OLD) != 1:
-            out.append(prof + ':UNKNOWN-VERSION')  # plugin changed: check ENAMETOOLONG by hand, do not guess
-        elif write:
-            shutil.copy2(f, f + '.bak-awkit')
-            open(f, 'w', encoding='utf-8', newline='').write(t.replace(OMC_PATCH_OLD, OMC_PATCH_NEW))
-            out.append(prof + ':PATCHED')
-        else:
-            out.append(prof + ':WOULD-PATCH')
+        for rel, mark, old, new in OMC_PATCHES:
+            f = os.path.join(os.path.expanduser('~'), '.dsh', 'profiles', prof, 'node_modules', 'dsh-oh-my-claude',
+                             'lib', 'server', *rel.split('/'))
+            if not os.path.exists(f):
+                continue
+            t = open(f, encoding='utf-8', newline='').read()
+            tag = prof + ':' + rel + ':'
+            if mark in t:
+                out.append(tag + 'PATCHED')
+            elif t.count(old) != 1:
+                out.append(tag + 'UNKNOWN-VERSION')  # plugin changed: check by hand, do not guess
+            elif write:
+                shutil.copy2(f, f + '.bak-awkit')
+                open(f, 'w', encoding='utf-8', newline='').write(t.replace(old, new))
+                out.append(tag + 'PATCHED')
+            else:
+                out.append(tag + 'WOULD-PATCH')
     return out
 
 
@@ -508,7 +541,9 @@ def workspace_model(project, write):
     else:
         notes.append('new-session-default=%s/%s ok' % (model, effort or 'default'))
     keys = [key] + [k for k in d if k != key and model in str(d[k].get('model')) and os.path.exists(os.path.join(k, 'tools', 'kit.env'))]
-    stale = [k for k in keys if any(d.get(k, {}).get(f) != v for f, v in want.items())]
+    # OMC stores the exact id (claude-opus-5-6), this script the alias (opus): both are right, an older id is not
+    stale = [k for k in keys if d.get(k, {}).get('model') not in (model, mp)
+             or any(d.get(k, {}).get(f) != v for f, v in want.items() if f != 'model')]
     if stale and write:
         d.update({k: dict(want, at=int(datetime.datetime.now().timestamp() * 1000)) for k in stale})
         open(p, 'w', encoding='utf-8').write(json.dumps(d, indent=2) + '\n')

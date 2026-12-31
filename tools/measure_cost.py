@@ -1,7 +1,7 @@
 # Cost, cache rewrites and dead waits per DSH session. Usage: python3 measure_cost.py "YYYY-MM-DD HH:MM" ["YYYY-MM-DD HH:MM"]
 # Prices USD/MTok (platform.claude.com pricing, read 2026-12-22): input, output, 1h cache write, cache read. DeepSeek is not priced here.
 import collections, glob, json, os, re, subprocess, sys, time
-P = {'claude-opus-5-6': (4, 20, 8, .2), 'claude-sonnet-5-6': (2, 10, 4, .1), 'claude-sonnet-5-5': (2, 10, 4, .1)}
+P = {'claude-opus-5-6': (4, 20, 8, .2), 'claude-opus-5-5': (4, 20, 8, .2), 'opus': (4, 20, 8, .2), 'claude-sonnet-5-6': (2, 10, 4, .1), 'claude-sonnet-5-5': (2, 10, 4, .1)}
 ms = lambda s: time.mktime(time.strptime(s, '%Y-%m-%d %H:%M')) * 1000
 a = ms(sys.argv[1]); b = ms(sys.argv[2]) if len(sys.argv) > 2 else time.time() * 1000
 hm = lambda t: time.strftime('%d %H:%M', time.localtime(t / 1000))

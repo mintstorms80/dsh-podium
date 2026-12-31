@@ -80,11 +80,7 @@ class Build(unittest.TestCase):
             import yaml  # noqa: F401
         except ImportError:
             self.skipTest('PyYAML missing')
-        with tempfile.TemporaryDirectory() as home:
-            install.install(home)
-            spec = importlib.util.spec_from_file_location('gen', os.path.join(home, 'aw-kit', 'sync_aw_presets.py'))
-            self.g = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(self.g)
+        self.g = load('sync_aw_presets')  # from the repository: the guards sit beside it
         self.g.HERE = os.path.join(ROOT)  # roles/ of the repository
         for k in ('AW_SOULS', 'AW_LOCAL_COMMIT', 'AW_WORKER_ROUTE'):
             os.environ.pop(k, None)
@@ -106,6 +102,9 @@ class Build(unittest.TestCase):
         helper = next(r for r in rows if r['id'] == 'preset-aw-helper')['config']['plugins']
         self.assertTrue(self.g.find(helper, 'persona')['config']['complete'])
         self.assertIsNone(self.g.find(helper, 'tool-web'))
+        mounted = {r['id']: {p.get('id') for p in r['config']['plugins']} for r in rows}
+        self.assertTrue({'aw-wait-guard', 'aw-web-guard', 'aw-session-guard'} <= mounted['preset-aw-conductor'])
+        self.assertTrue({'aw-wait-guard', 'aw-card-guard'} <= mounted['preset-aw-card-engineer'])
 
 
 if __name__ == '__main__':
