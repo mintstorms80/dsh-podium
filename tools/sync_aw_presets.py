@@ -125,8 +125,6 @@ def soul(profile):
     path = (os.path.join(HERMES, profile, 'SOUL.md') if hermes_souls()
             else os.path.join(HERE, 'roles', ROLE_FILES.get(profile, 'strategist') + '.md'))
     text = open(path, encoding='utf-8').read().strip()
-    # an app-specific team block in a Hermes soul only adds tokens here
-    text = re.sub(r'(?s)<!-- accordo-team -->.*?<!-- /accordo-team -->', '', text).strip()
     # DSH personas are templates: an unregistered {{var}} makes prompt assembly throw.
     assert '{{' not in text, '%s contains "{{" - DSH would reject the persona' % path
     return text
