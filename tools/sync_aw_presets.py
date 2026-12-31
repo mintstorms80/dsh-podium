@@ -552,6 +552,9 @@ def workspace_model(project, write):
 
 
 def main():
+    # the report holds non-ASCII paths; a cp1252 console or pipe would raise UnicodeEncodeError on print
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding='utf-8')
     load_settings()
     ap = argparse.ArgumentParser()
     ap.add_argument('--project', default=os.environ.get('AW_PROJECT') or os.getcwd())
