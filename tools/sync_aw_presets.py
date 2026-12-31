@@ -425,6 +425,8 @@ def omc_cli_patch(write):
             tag = prof + ':' + rel + ':'
             if mark in t:
                 out.append(tag + 'PATCHED')
+            elif mark == OMC_PATCH_MARK and os.path.exists(os.path.join(os.path.dirname(f), 'prompt-file.js')):
+                out.append(tag + 'UPSTREAM')  # plugin 1.9.0 hands a long prompt over in a file itself
             elif t.count(old) != 1:
                 out.append(tag + 'UNKNOWN-VERSION')  # plugin changed: check by hand, do not guess
             elif write:
